@@ -147,3 +147,9 @@ for r in reflections[:5]:
 
 Bug reports and suggestions are welcome in the
 [Issues](https://github.com/yrousselin/xrd-viewer/issues) tab.
+
+---
+
+## License
+
+Released under the [MIT License](LICENSE).
