@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+# Build (PyInstaller)
+build/
+dist/
+*.spec
+# macOS / editors
+.DS_Store
+__MACOSX/
+.idea/
+.vscode/
+# User sessions and exports
+*.mvsession

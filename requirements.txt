@@ -1,0 +1,7 @@
+# Materials Characterisation Viewer — dependencies
+# Install:  pip install -r requirements.txt
+PyQt6>=6.5          # user interface (native macOS dialogs, printing)
+pyqtgraph>=0.13.3   # interactive 2D plots (wheel zoom, value readout)
+numpy>=1.24         # numerical computing
+matplotlib>=3.7     # 3D unit cell + PNG/PDF/SVG export and printing
+gemmi>=0.6          # CIF reading, symmetry, scattering factors for the simulation

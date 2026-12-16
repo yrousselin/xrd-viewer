@@ -1,0 +1,22 @@
+data_NaCl
+_chemical_name_common             'Halite (sodium chloride)'
+_chemical_formula_sum             'Cl Na'
+_cell_length_a                    5.6402(1)
+_cell_length_b                    5.6402(1)
+_cell_length_c                    5.6402(1)
+_cell_angle_alpha                 90
+_cell_angle_beta                  90
+_cell_angle_gamma                 90
+_cell_formula_units_Z             4
+_space_group_name_H-M_alt         'F m -3 m'
+_space_group_IT_number            225
+loop_
+_atom_site_label
+_atom_site_type_symbol
+_atom_site_fract_x
+_atom_site_fract_y
+_atom_site_fract_z
+_atom_site_occupancy
+_atom_site_U_iso_or_equiv
+Na1 Na 0.0 0.0 0.0 1.0 0.0155
+Cl1 Cl 0.5 0.5 0.5 1.0 0.0127
