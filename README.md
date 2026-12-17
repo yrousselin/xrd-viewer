@@ -1,5 +1,7 @@
 # XRD Viewer
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25333110.svg)](https://doi.org/10.5281/zenodo.25333110)
+
 **A desktop application to view and compare powder X-ray diffraction patterns and to
 simulate the powder pattern of a crystal structure (CIF) — designed for people who are not
 diffraction specialists.**
@@ -154,16 +156,18 @@ Bug reports and suggestions are welcome in the
 
 If you use XRD Viewer in work leading to a publication, please cite it:
 
-> Rousselin, Y. (2026). *XRD Viewer* (Version 1.0) [Computer software].
-> https://github.com/yrousselin/xrd-viewer
+> Rousselin, Y. (2026). *XRD Viewer* (Version 1.0.3) [Computer software]. Zenodo.
+> https://doi.org/10.5281/zenodo.25333110
 
 ```bibtex
 @software{rousselin_xrd_viewer_2026,
   author  = {Rousselin, Yoann},
   title   = {{XRD Viewer}},
-  version = {1.0},
+  version = {1.0.3},
   year    = {2026},
-  url     = {https://github.com/yrousselin/xrd-viewer}
+  publisher = {Zenodo},
+  doi     = {10.5281/zenodo.25333110},
+  url     = {https://doi.org/10.5281/zenodo.25333110}
 }
 ```
 
