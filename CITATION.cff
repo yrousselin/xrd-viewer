@@ -1,0 +1,20 @@
+cff-version: 1.2.0
+message: "If you use XRD Viewer in your work, please cite it as below."
+title: "XRD Viewer"
+abstract: "A desktop application to view, process and compare powder X-ray diffraction patterns."
+type: software
+authors:
+  - family-names: Rousselin
+    given-names: Yoann
+    orcid: "https://orcid.org/0000-0002-6702-1303"
+    affiliation: "Institut de Chimie Moléculaire de l'Université de Bourgogne (ICMUB), UMR 6302 CNRS, Université Bourgogne Europe, Dijon, France"
+version: "1.0"
+date-released: "2026-12-17"
+repository-code: "https://github.com/yrousselin/xrd-viewer"
+url: "https://github.com/yrousselin/xrd-viewer"
+license: MIT
+keywords:
+  - X-ray diffraction
+  - powder diffraction
+  - XRD
+  - crystallography

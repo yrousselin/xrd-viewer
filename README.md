@@ -150,6 +150,28 @@ Bug reports and suggestions are welcome in the
 
 ---
 
+## How to cite
+
+If you use XRD Viewer in work leading to a publication, please cite it:
+
+> Rousselin, Y. (2026). *XRD Viewer* (Version 1.0) [Computer software].
+> https://github.com/yrousselin/xrd-viewer
+
+```bibtex
+@software{rousselin_xrd_viewer_2026,
+  author  = {Rousselin, Yoann},
+  title   = {{XRD Viewer}},
+  version = {1.0},
+  year    = {2026},
+  url     = {https://github.com/yrousselin/xrd-viewer}
+}
+```
+
+The **Cite this repository** button on the GitHub page gives the same reference in other formats
+(from [`CITATION.cff`](CITATION.cff)).
+
+---
+
 ## License
 
 Released under the [MIT License](LICENSE).
