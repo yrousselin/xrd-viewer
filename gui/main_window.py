@@ -3,7 +3,7 @@ Main window.
 
   ┌──────────────────────────────────────────────────────────────────────────┐
   │ Toolbar: Patterns · Add · Cursor Ruler Labels · Zoom Autoscale · Stack    │
-  │          Film Log · Peaks · Export ·············· Inspector               │
+  │          Film Log · Peaks · Export ······ Updates · Inspector             │
   ├────────────┬─────────────────────────────────────────┬──────────────────┤
   │ Patterns   │  Tabs: Diffraction | Structure            │ Inspector         │
   │ (tree with │                                           │ Format/Parameters │
@@ -56,6 +56,8 @@ from .open_assistant import OpenAssistant
 from .peak_table import PeakTable, match_peaks
 from .plot_widget import PatternPlot
 from .structure_view import StructureView
+from .updates import checker
+from .version import __version__
 
 EXAMPLES_DIR = Path(__file__).resolve().parent.parent / "examples"
 WINDOWS: list = []          # keeps extra windows (File ▸ New Window) alive
@@ -287,8 +289,8 @@ class MainWindow(QMainWindow):
         self.a_add_exp = A("Experimental Pattern…", lambda: self.open_assistant(start_kind=KIND_XRD))
         self.a_add_cif = A("Simulated Pattern from CIF…", lambda: self.open_assistant(start_kind=KIND_CIF))
         self.a_close = A("Close", self.close, QKeySequence.StandardKey.Close)
-        self.a_open_session = A("Open Session…", self.open_session, "Ctrl+Shift+O")
-        self.a_save = A("Save Session…", self.save_session, QKeySequence.StandardKey.Save,
+        self.a_open_session = A("Open Session…", lambda: self.open_session(), "Ctrl+Shift+O")
+        self.a_save = A("Save Session…", lambda: self.save_session(), QKeySequence.StandardKey.Save,
                         "Save the list of files, styles and settings to reopen them later")
         self.a_save_as = A("Save Session As…", lambda: self.save_session(ask=True), "Ctrl+Shift+S")
         self.a_export_gfx = A("Export Graphics…", self.export_graphics, "Ctrl+E",
@@ -396,6 +398,10 @@ class MainWindow(QMainWindow):
                             tip="Add the simulated pattern of the selected structure again")
         # Help
         self.a_help = A("Quick Guide", self.show_help, QKeySequence.StandardKey.HelpContents)
+        self.a_update = A("Check for Updates…", lambda: checker().check(manual=True),
+                          tip="Check whether a newer version of XRD Viewer is available")
+        self.a_auto_update = A("Check Automatically at Startup",
+                               lambda on: checker().set_automatic(on), checkable=True)
         self.a_about = A("About", self.show_about)
         self.a_about.setMenuRole(QAction.MenuRole.AboutRole)
 
@@ -494,7 +500,12 @@ class MainWindow(QMainWindow):
         m.aboutToShow.connect(self._sync_menus)
 
         m = mb.addMenu("Help")
-        m.addActions([self.a_help, self.a_about])
+        m.aboutToShow.connect(lambda: self.a_auto_update.setChecked(checker().automatic))
+        m.addAction(self.a_help)
+        m.addSeparator()
+        m.addActions([self.a_update, self.a_auto_update])
+        m.addSeparator()
+        m.addAction(self.a_about)
 
     def _build_toolbar(self) -> None:
         tb = QToolBar("Tools")
@@ -548,6 +559,7 @@ class MainWindow(QMainWindow):
         spacer = QWidget()
         spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         tb.addWidget(spacer)
+        tool(self.a_update, "🔄", "Updates")
         tool(self.dock_inspector.toggleViewAction(), "🧰", "Inspector")
 
     def _build_statusbar(self) -> None:
@@ -649,8 +661,9 @@ class MainWindow(QMainWindow):
             self.current_cif = key
             self.structure.show_dataset(ds)
         else:
-            for c in ds.curves:
+            for i, c in enumerate(ds.curves):
                 pid = self._new_pattern(
+                    curve=i,
                     kind=ds.kind, name=c.label, x=np.asarray(c.x, float),
                     y=np.asarray(c.y, float), dataset_key=key,
                     wavelength=ds.extra.get("wavelength"), y_unit_label=ds.y_label)
@@ -759,6 +772,8 @@ class MainWindow(QMainWindow):
     # =====================================================================
     def _refresh_all(self, autoscale_kind: Optional[str] = None) -> None:
         has_any = bool(self.datasets)
+        if not self.patterns:                    # no curve left: forget the typed limits
+            self.views[KIND_XRD].x_range = self.views[KIND_XRD].y_range = None
         self.stack.setCurrentIndex(1 if has_any else 0)
         self.tabs.setTabVisible(TAB_XRD, bool(self.order[KIND_XRD]) or not has_any)
         self.tabs.setTabVisible(TAB_CIF, any(d.kind == KIND_CIF for d in self.datasets.values()))
@@ -769,8 +784,9 @@ class MainWindow(QMainWindow):
                   self.a_autoscale, self.a_range):
             a.setEnabled(has_any)
 
-    def _redraw(self, kind: str, autoscale: bool = False) -> None:
-        self.plots[kind].render(self._ordered(kind), self.views[kind], autoscale=autoscale)
+    def _redraw(self, kind: str, autoscale: bool = False, fit_y: bool = False) -> None:
+        self.plots[kind].render(self._ordered(kind), self.views[kind], autoscale=autoscale,
+                                fit_y=fit_y)
         self._update_tree_icons()
 
     def _update_side_panels(self) -> None:
@@ -965,11 +981,17 @@ class MainWindow(QMainWindow):
     def _set_view(self, attr: str, value) -> None:
         kind = self._current_kind()
         setattr(self.views[kind], attr, value)
-        self._redraw(kind, autoscale=attr in ("stacked", "normalized", "log_y"))
+        new_heights = attr in ("stacked", "normalized", "log_y")
+        if new_heights and attr != "log_y":
+            self.views[kind].y_range = None      # typed for the previous intensity scale
+        self._redraw(kind, fit_y=new_heights)    # the X limits never move here
         self._update_side_panels()
 
     def _set_unit(self, unit: str) -> None:
-        self.views[KIND_XRD].unit = unit
+        v = self.views[KIND_XRD]
+        if unit != v.unit:
+            v.x_range = None                     # its values were in the previous unit
+        v.unit = unit
         self.tabs.setCurrentIndex(TAB_XRD)
         self._redraw(KIND_XRD, autoscale=True)
         self.statusBar().showMessage(f"X axis: {UNITS[unit][1]}. Each pattern is converted with "
@@ -1258,17 +1280,25 @@ class MainWindow(QMainWindow):
             self._update_side_panels()
 
     def plot_range(self) -> None:
-        plot = self._plot()
-        (x0, x1), (y0, y1) = plot.vb.viewRange()
-        dlg = dialogs.PlotRangeDialog((x0, x1), (y0, y1), plot.x_label(), self)
+        plot, v = self._plot(), self.views[self._current_kind()]
+        xr, yr = plot.vb.viewRange()
+        if v.log_y:
+            yr = [10 ** y for y in yr]
+        dlg = dialogs.PlotRangeDialog(xr, yr, v.y_range is None, plot.x_label(), self)
         if dlg.exec():
-            plot.set_range(dlg.xmin.value(), dlg.xmax.value(), dlg.ymin.value(), dlg.ymax.value())
+            v.x_range, v.y_range = dlg.x_range(), dlg.y_range()
+            plot.auto_range()
 
     def autoscale(self) -> None:
         if self.tabs.currentIndex() == TAB_CIF:
             self.structure.redraw()
         else:
             self._plot().auto_range()
+            r = self.views[self._current_kind()].x_range
+            if r:
+                self.statusBar().showMessage(
+                    f"Back to the plot range {fmt_num(r[0], 3)} – {fmt_num(r[1], 3)}. To see the "
+                    "whole scan: View ▸ Plot Range… ▸ Whole Scan.", 10000)
 
     def edit_title(self) -> None:
         v = self.views[self._current_kind()]
@@ -1475,16 +1505,23 @@ class MainWindow(QMainWindow):
         try:
             fn()
         except Exception as exc:
-            self.show_error(UserFacingError("Export failed", f"The file could not be written: {exc}",
-                                            "Check that you can write in this folder and that the "
-                                            "file is not open in another application."))
+            hint = ("Check that you can write in this folder and that the file is not open in "
+                    "another application." if isinstance(exc, OSError) else
+                    "This is a problem in XRD Viewer, not in your file. See Help ▸ Check for "
+                    "Updates…, or report it on the project page.")
+            self.show_error(UserFacingError("Export failed",
+                                            f"The file could not be written: {exc}", hint))
             return
         self.statusBar().showMessage(ok_message, 12000)
 
     # ---------------------------------------------------------------- clipboard / print
     def copy_graph(self) -> None:
-        w = self.structure.canvas if self.tabs.currentIndex() == TAB_CIF else self._plot().plot
-        QGuiApplication.clipboard().setPixmap(w.grab())
+        if self.tabs.currentIndex() == TAB_CIF:
+            QGuiApplication.clipboard().setPixmap(self.structure.canvas.grab())
+        else:
+            img = self._plot().render_image()
+            img.setDevicePixelRatio(1)
+            QGuiApplication.clipboard().setImage(img)
         self.statusBar().showMessage("Graph copied to the clipboard.", 6000)
 
     def copy_data(self) -> None:
@@ -1521,11 +1558,13 @@ class MainWindow(QMainWindow):
         printer = self._get_printer()
         if QPrintDialog(printer, self).exec() != QPrintDialog.DialogCode.Accepted:
             return
-        fig = (self.structure.figure if self.tabs.currentIndex() == TAB_CIF
-               else self._plot().make_figure(10, 6.5))
-        buf = io.BytesIO()
-        fig.savefig(buf, format="png", dpi=300, facecolor="white")
-        img = QImage.fromData(buf.getvalue())
+        if self.tabs.currentIndex() == TAB_CIF:
+            buf = io.BytesIO()
+            self.structure.figure.savefig(buf, format="png", dpi=300, facecolor="white")
+            img = QImage.fromData(buf.getvalue())
+        else:
+            img = self._plot().render_image()
+            img.setDevicePixelRatio(1)
         painter = QPainter(printer)
         rect = painter.viewport()
         size = img.size()
@@ -1550,8 +1589,10 @@ class MainWindow(QMainWindow):
             path = Path(p)
         entries = []
         for key, cand in self.sources.items():
-            pats = [self.patterns[pid].state() for pid in self.order[KIND_XRD]
-                    if self.patterns[pid].dataset_key == key]
+            # In the order of the file (as when it is opened again), each with its place
+            # in the Patterns list
+            pats = [dict(p.state(), curve=p.curve, position=self.order[KIND_XRD].index(pid))
+                    for pid, p in self.patterns.items() if p.dataset_key == key]
             entries.append({"candidate": cand.to_dict(), "patterns": pats})
         data = {"app": "XRD Viewer", "version": 1,
                 "simulation": self.sim.to_dict(),
@@ -1579,6 +1620,7 @@ class MainWindow(QMainWindow):
             if k in self.views:
                 self.views[k] = ViewSettings.from_dict(v)
         missing = []
+        position: dict[str, int] = {}          # pattern id → place in the Patterns list
         for entry in data.get("datasets", []):
             cand = Candidate.from_dict(entry["candidate"])
             if cand.kind not in (KIND_XRD, KIND_CIF):
@@ -1592,8 +1634,21 @@ class MainWindow(QMainWindow):
                 continue
             pids = [pid for pid in self.order[KIND_XRD]
                     if self.patterns[pid].dataset_key == key]
-            for pid, st in zip(pids, entry.get("patterns", [])):
+            states = entry.get("patterns", [])
+            if all("curve" in st for st in states):
+                # Patterns removed before saving stay removed
+                saved = {st["curve"]: st for st in states}
+                for pid in pids:
+                    if self.patterns[pid].curve not in saved:
+                        self._remove_pattern(pid)
+                pids = [pid for pid in pids if pid in self.patterns]
+                states = [saved[self.patterns[pid].curve] for pid in pids]
+            for pid, st in zip(pids, states):      # sessions before 1.1.0: file order
                 self.patterns[pid].apply_state(st)
+                if "position" in st:
+                    position[pid] = st["position"]
+        # Stable sort: sessions saved before 1.1.0 have no position and keep the file order
+        self.order[KIND_XRD].sort(key=lambda pid: position.get(pid, len(self.patterns)))
         self._resimulate(redraw=False)
         self.session_path = Path(path)
         self.setWindowTitle(f"XRD Viewer — {Path(path).stem}")
@@ -1697,7 +1752,7 @@ class MainWindow(QMainWindow):
 
     def show_about(self) -> None:
         QMessageBox.about(self, "About", (
-            "<b>XRD Viewer</b><br>"
+            f"<b>XRD Viewer</b> {__version__}<br>"
             "X-ray diffraction (XRDML, XY) · powder pattern simulation from CIF · "
             "<br><br>"
             "Python · PyQt6 · pyqtgraph · matplotlib · gemmi"))
