@@ -259,5 +259,10 @@ class StructureView(QWidget):
 
     def export(self, path: str) -> None:
         """Export the current 3D view (PNG, PDF, SVG)."""
+        # matplotlib loads these by name when saving: importing them here lets
+        # PyInstaller see them and include them in the compiled application.
+        import matplotlib.backends.backend_agg  # noqa: F401
+        import matplotlib.backends.backend_pdf  # noqa: F401
+        import matplotlib.backends.backend_svg  # noqa: F401
         self.figure.savefig(path, dpi=300 if path.lower().endswith(".png") else None,
                             facecolor="white")

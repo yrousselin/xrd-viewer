@@ -111,6 +111,8 @@ xrd-viewer/
 │   ├── structure_view.py      CIF tables and 3D unit cell
 │   ├── params_panel.py        file metadata panel
 │   ├── dialogs.py             menu dialogs
+│   ├── updates.py             update check (GitHub releases)
+│   ├── version.py             version number
 │   └── model.py               patterns, styles, view settings
 ├── parsers/                   file reading and computations (no GUI dependency)
 │   ├── xrdml_parser.py        .xrdml
@@ -156,14 +158,14 @@ Bug reports and suggestions are welcome in the
 
 If you use XRD Viewer in work leading to a publication, please cite it:
 
-> Rousselin, Y. (2026). *XRD Viewer* (Version 1.0.3) [Computer software]. Zenodo.
+> Rousselin, Y. (2026). *XRD Viewer* (Version 1.1.0) [Computer software]. Zenodo.
 > https://doi.org/10.5281/zenodo.25333110
 
 ```bibtex
 @software{rousselin_xrd_viewer_2026,
   author  = {Rousselin, Yoann},
   title   = {{XRD Viewer}},
-  version = {1.0.3},
+  version = {1.1.0},
   year    = {2026},
   publisher = {Zenodo},
   doi     = {10.5281/zenodo.25333110},

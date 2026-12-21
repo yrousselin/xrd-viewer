@@ -20,6 +20,8 @@ from pathlib import Path
 os.environ.setdefault("PYQTGRAPH_QT_LIB", "PyQt6")
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from gui.version import __version__  # noqa: E402
+
 try:
     from PyQt6.QtCore import QTimer
     from PyQt6.QtWidgets import QApplication, QMessageBox
@@ -131,6 +133,7 @@ def _excepthook(exc_type, exc, tb):
 def main() -> int:
     app = QApplication(sys.argv)
     app.setApplicationName("XRD Viewer")
+    app.setApplicationVersion(__version__)
     app.setOrganizationName("MaterialsLab")      # used by QSettings (recent files...)
     app.setStyleSheet(STYLESHEET)
     sys.excepthook = _excepthook
@@ -144,6 +147,8 @@ def main() -> int:
     win = MainWindow()
     WINDOWS.append(win)
     win.show()
+    from gui.updates import checker
+    QTimer.singleShot(3000, checker().check_at_startup)
     if len(sys.argv) > 1:
         target = Path(sys.argv[1]).expanduser()
         if target.suffix == ".mvsession":

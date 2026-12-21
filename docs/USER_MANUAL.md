@@ -116,7 +116,7 @@ unit conversion and phase matching.
 
 | Area | Content |
 |---|---|
-| **Toolbar** (top) | Patterns · Add · Cursor · Ruler · Labels · Zoom − / + · Autoscale · Stack · Film · Log · Peaks · Export · Inspector |
+| **Toolbar** (top) | Patterns · Add · Cursor · Ruler · Labels · Zoom − / + · Autoscale · Stack · Film · Log · Peaks · Export · Updates · Inspector |
 | **Patterns** (left) | list of patterns and structures, with check boxes |
 | **Tabs** (centre) | **Diffraction** (the plot) and **Structure** (when a CIF is open) |
 | **Inspector** (right) | Format, Parameters and Info tabs |
@@ -133,12 +133,13 @@ Toolbar buttons:
 | **Ruler** | measure a distance along X |
 | **Labels** | show / hide the peak labels of the selected pattern (⌘T) |
 | **Zoom −** / **Zoom +** | horizontal zoom out / in (⌘− / ⌘+) |
-| **Autoscale** | back to the full view (⌘0) |
+| **Autoscale** | back to the full view, or to the Plot Range if one is set (⌘0) |
 | **Stack** | stack the patterns vertically |
 | **Film** | film strip under the plot |
 | **Log** | logarithmic intensity axis |
 | **Peaks** | Find Peaks… on the selected measured pattern |
 | **Export** | Export Graphics… (⌘E) |
+| **Updates** | check whether a newer version is available |
 | **Inspector** | show / hide the Inspector |
 
 Panels can be closed, reopened (**View ▸ Layout ▸**), and moved or detached by dragging their
@@ -186,9 +187,9 @@ pattern.
 | Scroll wheel / two-finger scroll | zoom, centred on the pointer |
 | Drag with the left button | pan |
 | Right-click | pyqtgraph menu: zoom on X only or Y only, export, mouse mode |
-| ⌘0 or **Autoscale** | full view |
+| ⌘0 or **Autoscale** | full view: from the start to the end of the scans, or the Plot Range if one is set |
 | ⌘+ / ⌘− | horizontal zoom in / out around the centre |
-| ⌘L — **View ▸ Plot Range…** | type exact limits |
+| ⌘L — **View ▸ Plot Range…** | type exact limits. They are kept by Stack and Autoscale, and saved in sessions, until you click **Whole Scan** in the same dialog or change the X axis unit. The intensity axis adjusts to the displayed area unless you untick the automatic option |
 | ⌘G — **Pattern ▸ Go to Peak…** | centre the view on a position (e.g. `28.44`) or a reflection (`1 1 1`, `111`, `(2 0 0)`) |
 
 ### 5.2 Reading values (Cursor tool)
@@ -454,7 +455,7 @@ If gemmi is not installed, only the asymmetric unit is shown and the simulation 
 
 | Command | Result |
 |---|---|
-| **File ▸ Export Graphics…** ⌘E | current plot as **PNG** or **TIFF** (300 dpi), **PDF** or **SVG** (vector) — zoom, styles, labels, legend and title included. In the Structure tab, exports the 3D view |
+| **File ▸ Export Graphics…** ⌘E | current plot **exactly as displayed** (zoom, proportions, styles, labels, legend, title, film strip), as **PNG** or **TIFF** (4 pixels per screen point, 300 dpi), **PDF** or **SVG** (vector). In the Structure tab, exports the 3D view |
 | **Export Diffraction ▸ Selected Pattern as XY…** | two columns, space-separated, no header |
 | **Export Diffraction ▸ Visible Patterns as XY (one file each)…** | one `.xy` file per visible pattern in a chosen folder |
 | **Export Diffraction ▸ Visible Patterns as CSV (columns)…** | all visible patterns side by side (x, y pairs) |
@@ -467,6 +468,10 @@ If gemmi is not installed, only the asymmetric unit is shown and the simulation 
 | **Edit ▸ Copy Visible Data** ⌥⌘C | visible patterns as tab-separated text (paste into Excel) |
 | **Edit ▸ Copy Parameters** | the Info tab content |
 | **File ▸ Page Setup…** ⇧⌘P / **Print…** ⌘P | prints the current plot or 3D view (landscape by default) |
+
+The exported figure has the proportions of the plot on screen: resize the window, or hide the side
+panels (**View ▸ Layout ▸**), to change its shape. What is shown on the plot, such as the ruler
+band or a cursor readout, is exported too.
 
 About XY exports:
 
@@ -484,6 +489,7 @@ About XY exports:
 **File ▸ Save Session…** (⌘S) writes a `.mvsession` file that records:
 
 - the files opened (paths, not copies of the data);
+- the order of the Patterns list (patterns you removed stay removed);
 - for every pattern: name, visibility, colour and line style, offsets and scale, smoothing,
   background options, found peaks, labels;
 - the simulation parameters and the plot settings.
@@ -558,7 +564,12 @@ Reflexions Limit…
 
 ### Help
 
-Quick Guide · About.
+Quick Guide · Check for Updates… · Check Automatically at Startup · About.
+
+**Updates.** At startup, at most once a day, XRD Viewer asks GitHub for the number of the latest
+release and tells you only if it is newer than yours. You can then download it, be reminded later
+or skip that version. Nothing is installed automatically and none of your data is sent. Untick
+**Check Automatically at Startup** to turn this off; the **Updates** button always works.
 
 ---
 

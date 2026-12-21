@@ -28,11 +28,8 @@ LINE_STYLES = {
     "Dotted": Qt.PenStyle.DotLine, "Dash-dot": Qt.PenStyle.DashDotLine,
     "None": Qt.PenStyle.NoPen,
 }
-MPL_LINE_STYLES = {"Solid": "-", "Dashed": "--", "Dotted": ":", "Dash-dot": "-.", "None": "none"}
 MARKERS = {"None": None, "Circle": "o", "Square": "s", "Triangle": "t",
            "Diamond": "d", "Cross": "x", "Plus": "+"}
-MPL_MARKERS = {"None": "", "Circle": "o", "Square": "s", "Triangle": "^",
-               "Diamond": "D", "Cross": "x", "Plus": "+"}
 
 LABEL_CONTENTS = {"hkl": "hkl", "d": "d-spacing", "x": "x-value",
                   "rel": "Relative intensity", "phase": "Phase name"}
@@ -59,6 +56,7 @@ class Pattern:
     x: np.ndarray                   # 2θ (°)
     y: np.ndarray
     dataset_key: str
+    curve: int = 0                  # which scan of its file (0 = first)
     wavelength: Optional[float] = None
     simulated: bool = False
     reflections: list = field(default_factory=list)   # simulated patterns only
@@ -152,6 +150,8 @@ class ViewSettings:
     hide_overlap: bool = True
     reflection_markers: bool = True
     film: bool = False
+    x_range: Optional[list] = None  # [min, max] set in Plot Range (None = whole scan)
+    y_range: Optional[list] = None  # [min, max] set in Plot Range (None = automatic)
 
     def to_dict(self) -> dict:
         return asdict(self)

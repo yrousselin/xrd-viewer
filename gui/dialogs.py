@@ -9,7 +9,7 @@ from typing import Optional
 
 from PyQt6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox,
                              QDoubleSpinBox, QFormLayout, QLabel, QLineEdit,
-                             QSpinBox, QVBoxLayout)
+                             QPushButton, QSpinBox, QVBoxLayout)
 
 from parsers.xrd_simulation import PROFILES, WAVELENGTH_PRESETS, SimulationSettings
 
@@ -85,17 +85,46 @@ class WavelengthDialog(FormDialog):
 
 
 class PlotRangeDialog(FormDialog):
-    def __init__(self, xr: tuple, yr: tuple, x_label: str, parent=None):
-        super().__init__("Plot Range", "Exact limits of the displayed area. Use "
-                         "View ▸ Autoscale (⌘0) to go back to the full view.", parent)
+    """Limits kept until they are changed here (Stack and Autoscale respect them)."""
+
+    def __init__(self, xr: tuple, yr: tuple, auto_y: bool, x_label: str, parent=None):
+        super().__init__("Plot Range", "Limits of the displayed area. They are kept when you "
+                         "stack the patterns or click Autoscale. “Whole Scan” removes them.",
+                         parent)
+        self.whole = False
         self.xmin = dspin(xr[0], -1e9, 1e9, 1, 4)
         self.xmax = dspin(xr[1], -1e9, 1e9, 1, 4)
+        self.auto_y = QCheckBox("Adjust the intensity axis automatically")
         self.ymin = dspin(yr[0], -1e12, 1e12, 100, 3)
         self.ymax = dspin(yr[1], -1e12, 1e12, 100, 3)
         self.form.addRow(f"{x_label} min:", self.xmin)
         self.form.addRow(f"{x_label} max:", self.xmax)
+        self.form.addRow("", self.auto_y)
         self.form.addRow("Intensity min:", self.ymin)
         self.form.addRow("Intensity max:", self.ymax)
+        for w in (self.ymin, self.ymax):
+            self.auto_y.toggled.connect(w.setDisabled)
+        self.auto_y.setChecked(auto_y)
+        whole = QPushButton("Whole Scan")
+        whole.setAutoDefault(False)
+        whole.clicked.connect(self._whole_scan)
+        self.form.addRow("", whole)
+
+    def _whole_scan(self) -> None:
+        self.whole = True
+        self.accept()
+
+    @staticmethod
+    def _limits(a: float, b: float) -> Optional[list]:
+        return [min(a, b), max(a, b)] if a != b else None
+
+    def x_range(self) -> Optional[list]:
+        return None if self.whole else self._limits(self.xmin.value(), self.xmax.value())
+
+    def y_range(self) -> Optional[list]:
+        if self.whole or self.auto_y.isChecked():
+            return None
+        return self._limits(self.ymin.value(), self.ymax.value())
 
 
 class ReflexionsLimitDialog(FormDialog):

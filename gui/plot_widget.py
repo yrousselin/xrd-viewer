@@ -9,25 +9,27 @@ Mouse:
 
 Display options come from ``ViewSettings`` (units 2θ / d / 1/d / Q, log scale,
 stacked or collapsed, normalised, labels, reflection markers, film strip).
-Export redraws the current view with matplotlib (PNG, PDF, SVG, TIFF).
+Export, print and copy all render the plot exactly as displayed (PNG, TIFF, PDF, SVG).
 """
 
 from __future__ import annotations
 
 import math
+from contextlib import contextmanager
 from typing import Optional
 
 import numpy as np
 import pyqtgraph as pg
-from PyQt6.QtCore import QRectF, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QColor, QFont, QPen
+from PyQt6.QtCore import (QMarginsF, QPoint, QRect, QRectF, QSize, QSizeF, Qt, QTimer,
+                          pyqtSignal)
+from PyQt6.QtGui import (QColor, QFont, QImage, QImageWriter, QPageLayout, QPageSize,
+                         QPainter, QPdfWriter, QPen)
 from PyQt6.QtWidgets import QLabel, QSplitter, QVBoxLayout, QWidget
 
 from parsers.base import fmt_num
 from parsers.processing import UNITS, convert_x, d_spacing
 
-from .model import (LINE_STYLES, MARKERS, MPL_LINE_STYLES,
-                    MPL_MARKERS, Pattern, ViewSettings)
+from .model import LINE_STYLES, MARKERS, Pattern, ViewSettings
 
 GRID_ALPHA = {"None": 0.0, "Light": 0.12, "Strong": 0.35}
 # Legend position → (anchor point of the legend, anchor point of the plot, offset px)
@@ -35,9 +37,27 @@ LEGEND_ANCHORS = {
     "Top right": ((1, 0), (1, 0), (-10, 10)), "Top left": ((0, 0), (0, 0), (10, 10)),
     "Bottom right": ((1, 1), (1, 1), (-10, -10)), "Bottom left": ((0, 1), (0, 1), (10, -10)),
 }
-MPL_LEGEND_LOC = {"Top right": "upper right", "Top left": "upper left",
-                  "Bottom right": "lower right", "Bottom left": "lower left"}
 MAX_LABELS = 400
+EXPORT_SCALE = 4             # exported pixels per screen point (PNG, TIFF, print)
+EXPORT_DPI = 300             # resolution written in PNG / TIFF files
+
+
+class BottomAxis(pg.AxisItem):
+    """X axis whose first and last numbers may extend past the ends of the axis.
+
+    pyqtgraph hides them when the grid is shown, whatever its own options say.
+    """
+
+    room = 0
+
+    def set_room(self, px: int) -> None:
+        if px != self.room:
+            self.prepareGeometryChange()
+            self.room = px
+            self.picture = None
+
+    def boundingRect(self) -> QRectF:
+        return super().boundingRect().adjusted(-self.room, 0, self.room, 0)
 
 
 class PatternPlot(QWidget):
@@ -65,12 +85,16 @@ class PatternPlot(QWidget):
         lay.addWidget(self.split, 1)
 
         pg.setConfigOptions(antialias=True)
-        self.plot = pg.PlotWidget()
+        self.plot = pg.PlotWidget(axisItems={"bottom": BottomAxis("bottom")})
         pi = self.plot.getPlotItem()
         # No clipToView: it limits autoscale to the current view. Peak downsampling
         # keeps long scans fast.
         pi.setDownsampling(auto=True, mode="peak")
         self.legend = pi.addLegend(offset=(-10, 10))
+        # "A" button and right-click ▸ View All: same result as our Autoscale
+        for signal in (pi.autoBtn.clicked, pi.vb.menu.viewAll.triggered):
+            signal.disconnect()
+            signal.connect(lambda *_: self.auto_range())
         self.split.addWidget(self.plot)
 
         # Film strip (View ▸ Film): one grey band per pattern, linked to the X axis
@@ -122,8 +146,11 @@ class PatternPlot(QWidget):
         return any(p.visible for p in self.patterns)
 
     def render(self, patterns: list[Pattern], settings: ViewSettings,
-               autoscale: bool = False) -> None:
-        """Redraw everything. The current zoom is kept unless ``autoscale``."""
+               autoscale: bool = False, fit_y: bool = False) -> None:
+        """Redraw everything. The current zoom is kept unless ``autoscale``.
+
+        ``fit_y`` keeps the X limits and adjusts the intensity axis only.
+        """
         self.patterns, self.settings = patterns, settings
         s = settings
         pi = self.plot.getPlotItem()
@@ -234,6 +261,10 @@ class PatternPlot(QWidget):
             ax.setStyle(tickFont=font)
             ax.setPen(pg.mkPen("#888"))
             ax.setTextPen(pg.mkPen(s.text_color))
+        # Room for the numbers at both ends of the X axis (often the limits of the scan)
+        room = 2 * s.font_size
+        pi.getAxis("bottom").set_room(room)
+        pi.layout.setContentsMargins(1, 1, room, 1)
         pi.setLabel("bottom", self.x_label(), **style)
         pi.setLabel("left", self.y_label(rows), **style)
         pi.setTitle(s.title if s.show_title and s.title else None,
@@ -251,6 +282,8 @@ class PatternPlot(QWidget):
             QTimer.singleShot(0, self.auto_range)
         else:
             self.vb.setRange(xRange=prev_range[0], yRange=prev_range[1], padding=0)
+            if fit_y:
+                self.fit_y()
         self._last_unit = unit
         if self.ruler_on:
             self._ruler_changed()
@@ -376,16 +409,62 @@ class PatternPlot(QWidget):
     #  Navigation
     # =====================================================================
     def auto_range(self) -> None:
-        pi = self.plot.getPlotItem()
-        pi.enableAutoRange()
-        pi.autoRange()
+        """Full view: the plot range if one is set, else from the start to the end of the scans."""
+        x = self.settings.x_range or self._scan_limits()
+        if x:
+            self.vb.setXRange(x[0], x[1], padding=0)
+        self.fit_y()
+
+    def _scan_limits(self) -> Optional[tuple[float, float]]:
+        """X limits of the measured patterns (of the simulated ones if there is no measurement)."""
+        shown = list(self._drawn.values())
+        ends = []
+        for e in [e for e in shown if not e["p"].simulated] or shown:
+            X = e["X"][np.isfinite(e["X"])]
+            if len(X):
+                ends += [float(X.min()), float(X.max())]
+        if not ends or max(ends) <= min(ends):
+            return None
+        lo, hi = min(ends), max(ends)
+        # A scan often stops at 59.99: show 60, so that the axis gets its last number
+        tol = 0.002 * (hi - lo)
+        return tuple(round(v) if abs(v - round(v)) < tol else v for v in (lo, hi))
+
+    def fit_y(self) -> None:
+        """Adjust the intensity axis to what is displayed between the current X limits."""
+        s = self.settings
+        if s.y_range:
+            y0, y1 = s.y_range
+            if s.log_y:
+                if y1 <= 0:
+                    return
+                y0, y1 = math.log10(y0 if y0 > 0 else y1 * 1e-4), math.log10(y1)
+            self.vb.setYRange(y0, y1, padding=0)
+            return
+        x0, x1 = sorted(self.vb.viewRange()[0])
+        lows, highs = [], []
+        for it in self._items:              # curves, backgrounds, reflection markers
+            X, Y = it.getOriginalDataset()
+            if X is None or not len(X):
+                continue
+            Y = Y[(X >= x0) & (X <= x1)]
+            Y = Y[np.isfinite(Y) & (Y > 0)] if s.log_y else Y[np.isfinite(Y)]
+            if len(Y):
+                lows.append(float(Y.min()))
+                highs.append(float(Y.max()))
+        if not lows:
+            return
+        y0, y1 = min(lows), max(highs)
+        if s.log_y:
+            y0, y1 = math.log10(y0), math.log10(y1)
+        margin = 0.03 * ((y1 - y0) or abs(y1) or 1.0)
+        y0, y1 = y0 - margin, y1 + margin
         # Headroom so that labels on the tallest peaks are not cut at the top
-        if self._labels and not self.settings.log_y:
-            (y0, y1) = self.vb.viewRange()[1]
+        if self._labels and not s.log_y:
             lines = max(t.textItem.toPlainText().count("\n") + 1 for t, *_ in self._labels)
             h = max(self.vb.height(), 200)
-            frac = min(0.4, lines * self.settings.label_font_size * 1.6 / h)
-            self.vb.setYRange(y0, y1 + (y1 - y0) * frac, padding=0)
+            y1 += (y1 - y0) * min(0.4, lines * s.label_font_size * 1.6 / h)
+        self.vb.setYRange(y0, y1, padding=0)
 
     def zoom(self, factor: float) -> None:
         """Horizontal zoom around the centre (factor < 1 zooms in)."""
@@ -393,14 +472,9 @@ class PatternPlot(QWidget):
         c, h = (x0 + x1) / 2, (x1 - x0) / 2 * factor
         self.vb.setXRange(c - h, c + h, padding=0)
 
-    def set_range(self, xmin, xmax, ymin=None, ymax=None) -> None:
-        self.vb.setXRange(xmin, xmax, padding=0)
-        if ymin is not None and ymax is not None:
-            self.vb.setYRange(ymin, ymax, padding=0)
-
     def center_on(self, x: float, half_width: float) -> None:
         self.vb.setXRange(x - half_width, x + half_width, padding=0)
-        self.vb.enableAutoRange(axis="y")
+        self.fit_y()
 
     # =====================================================================
     #  Tools: cursor readout and ruler
@@ -508,66 +582,130 @@ class PatternPlot(QWidget):
         self.marker_text.hide()
 
     # =====================================================================
-    #  Export (matplotlib)
+    #  Export: the displayed plot itself is rendered, so files match the screen
     # =====================================================================
-    def make_figure(self, width_in: float = 8.0, height_in: float = 5.0):
-        """A matplotlib Figure reproducing the current view (zoom, styles, labels)."""
-        from matplotlib.figure import Figure
-        s = self.settings
-        (x0, x1), (y0, y1) = self.vb.viewRange()
-        fig = Figure(figsize=(width_in, height_in), dpi=100, facecolor=s.background)
-        ax = fig.add_subplot(111, facecolor=s.background)
-        for e in self._drawn.values():
-            p, X, Y = e["p"], e["X"], e["Y"]
-            st = p.style
-            mask = (X >= min(x0, x1)) & (X <= max(x0, x1))
-            ax.plot(X[mask], Y[mask], color=st.color, lw=st.line_width * 0.7,
-                    ls=MPL_LINE_STYLES.get(st.line_style, "-"),
-                    marker=MPL_MARKERS.get(st.marker, ""), ms=st.marker_size * 0.6,
-                    alpha=st.opacity, label=p.name)
-        for it in self._items:
-            if getattr(it, "opts", {}).get("connect") == "pairs":
-                xs, ys = it.getData()
-                col = it.opts["pen"].color().name() if hasattr(it.opts["pen"], "color") else "k"
-                for i in range(0, len(xs) - 1, 2):
-                    ax.plot([xs[i], xs[i]], [ys[i], ys[i + 1]], color=col, lw=0.8)
-        for t, x, rel, _ in self._labels:
-            if t.isVisible():
-                pos = t.pos()
-                yv = 10 ** pos.y() if s.log_y else pos.y()
-                ax.annotate(t.textItem.toPlainText(), (pos.x(), yv), ha="center", va="bottom",
-                            fontsize=s.label_font_size, color=t.color.name(),
-                            fontweight="bold" if s.label_bold else "normal",
-                            xytext=(0, 3), textcoords="offset points")
-        if s.log_y:
-            ax.set_yscale("log")
-            ax.set_ylim(10 ** y0, 10 ** y1)
-        else:
-            ax.set_ylim(y0, y1)
-        ax.set_xlim(x0, x1)
-        ax.set_xlabel(self.x_label(), fontsize=s.font_size, color=s.text_color)
-        ax.set_ylabel(self.y_label([[e["p"]] for e in self._drawn.values()]),
-                      fontsize=s.font_size, color=s.text_color)
-        for side in ("top", "right"):
-            ax.spines[side].set_visible(False)
-        for side in ("left", "bottom"):
-            ax.spines[side].set_color("#888")
-        ax.tick_params(colors=s.text_color, labelsize=s.font_size - 1)
-        if s.grid != "None":
-            ax.grid(True, color="#d9d9d9" if s.grid == "Light" else "#b0b0b0", lw=0.6)
-            ax.set_axisbelow(True)
-        if s.legend and self._drawn:
-            handles, labels = ax.get_legend_handles_labels()
-            ax.legend(handles[::-1], labels[::-1], frameon=False, fontsize=s.legend_font_size,
-                      labelcolor=s.text_color,
-                      loc=MPL_LEGEND_LOC.get(s.legend_position, "upper right"))
-        if s.show_title and s.title:
-            ax.set_title(s.title, fontsize=s.font_size + 2, loc="left", color=s.text_color)
-        fig.tight_layout()
-        return fig
+    @contextmanager
+    def _export_mode(self, scale: float):
+        """Prepare the items for a drawing with ``scale`` pixels per screen point.
+
+        All pens of the plot are cosmetic (fixed width in device pixels): in a larger
+        image they would look thinner than on screen, so they are widened. The pens are
+        replaced without the setters, which could trigger a new autoscale.
+        """
+        def wide(pen) -> QPen:
+            pen = pg.mkPen(pen)               # a copy
+            if pen.isCosmetic():
+                pen.setWidthF((pen.widthF() or 1.0) * scale)
+            return pen
+
+        undo = []
+
+        def swap(owner, key: str) -> None:
+            is_dict = isinstance(owner, dict)
+            old = owner.get(key) if is_dict else getattr(owner, key, None)
+            if old is None:
+                return
+            put = owner.__setitem__ if is_dict else (lambda k, v: setattr(owner, k, v))
+            put(key, wide(old))
+            undo.append(lambda: put(key, old))
+
+        exported = []
+        try:
+            for view in (self.plot, self.film):
+                for it in view.scene().items():
+                    if hasattr(it, "setExportMode"):       # symbols as shapes, not bitmaps
+                        it.setExportMode(True, {"antialias": True, "resolutionScale": 1.0})
+                        exported.append(it)
+                    if scale == 1:
+                        continue
+                    if isinstance(it, (pg.PlotDataItem, pg.PlotCurveItem, pg.ScatterPlotItem)):
+                        swap(it.opts, "pen")
+                    elif isinstance(it, pg.TextItem):
+                        swap(it, "border")
+                    elif isinstance(it, pg.InfiniteLine):
+                        swap(it, "currentPen")
+                    elif isinstance(it, pg.AxisItem):
+                        swap(it, "_pen")          # setPen() would also recolour the label
+                        it.picture = None         # cached drawing of the axis
+                        undo.append(lambda it=it: setattr(it, "picture", None))
+            yield
+        finally:
+            for restore in reversed(undo):
+                restore()
+            for it in exported:
+                it.setExportMode(False)
+
+    def _paint(self, painter: QPainter, scale: float = 1.0) -> None:
+        """Draw the plot (and the film strip if shown) as displayed, in screen points."""
+        painter.setRenderHints(QPainter.RenderHint.Antialiasing
+                               | QPainter.RenderHint.TextAntialiasing)
+        button = self.plot.getPlotItem().autoBtn      # small "A" shown under the mouse
+        opacity = button.opacity()
+        button.setOpacity(0)
+        try:
+            with self._export_mode(scale):
+                for view in (self.plot, self.film):
+                    if view.isHidden():
+                        continue
+                    area = view.viewport().rect()
+                    corner = view.viewport().mapTo(self.split, QPoint(0, 0))
+                    view.render(painter, QRectF(QRect(corner, area.size())), area)
+        finally:
+            button.setOpacity(opacity)
+
+    def render_image(self, scale: float = EXPORT_SCALE) -> QImage:
+        """The plot as displayed, with ``scale`` pixels per screen point."""
+        size = self.split.size()
+        img = QImage(QSize(round(size.width() * scale), round(size.height() * scale)),
+                     QImage.Format.Format_RGB32)
+        # Same logical resolution as the screen: fonts keep their relative size
+        img.setDotsPerMeterX(round(self.logicalDpiX() / 0.0254))
+        img.setDotsPerMeterY(round(self.logicalDpiY() / 0.0254))
+        img.setDevicePixelRatio(scale)
+        img.fill(QColor(self.settings.background))
+        painter = QPainter(img)
+        self._paint(painter, scale)
+        painter.end()
+        return img
 
     def export(self, path: str) -> None:
-        fig = self.make_figure()
+        """Save the plot as displayed. The format follows the file extension."""
         ext = path.lower().rsplit(".", 1)[-1]
-        fig.savefig(path, dpi=300 if ext in ("png", "tif", "tiff") else None,
-                    facecolor=self.settings.background)
+        if ext in ("pdf", "svg"):
+            self._export_vector(path, ext)
+            return
+        img = self.render_image()
+        img.setDevicePixelRatio(1)
+        img.setDotsPerMeterX(round(EXPORT_DPI / 0.0254))
+        img.setDotsPerMeterY(round(EXPORT_DPI / 0.0254))
+        writer = QImageWriter(path)
+        if ext in ("tif", "tiff"):
+            writer.setCompression(1)          # lossless (LZW)
+        if not writer.write(img):
+            raise OSError(f"cannot write {path}: {writer.errorString()}")
+
+    def _export_vector(self, path: str, ext: str) -> None:
+        size, dpi = self.split.size(), self.logicalDpiX()
+        if ext == "pdf":
+            device = QPdfWriter(path)
+            device.setResolution(dpi)
+            device.setTitle(self.settings.title or "XRD Viewer")
+            page = QSizeF(size.width() * 72 / dpi, size.height() * 72 / dpi)
+            device.setPageLayout(QPageLayout(
+                QPageSize(page, QPageSize.Unit.Point, "", QPageSize.SizeMatchPolicy.ExactMatch),
+                QPageLayout.Orientation.Portrait, QMarginsF(0, 0, 0, 0)))
+        else:
+            from PyQt6.QtSvg import QSvgGenerator
+            device = QSvgGenerator()
+            device.setFileName(path)
+            device.setResolution(dpi)
+            device.setSize(size)
+            device.setViewBox(QRect(QPoint(0, 0), size))
+            device.setTitle(self.settings.title or "XRD Viewer")
+        painter = QPainter()
+        if not painter.begin(device):
+            raise OSError(f"cannot write {path}")
+        painter.fillRect(QRect(QPoint(0, 0), size), QColor(self.settings.background))
+        self._paint(painter)
+        if not painter.end():
+            raise OSError(f"cannot write {path}")

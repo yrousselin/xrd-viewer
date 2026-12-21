@@ -170,6 +170,13 @@ then open a new Terminal window and type `xrdviewer`.
 
 ## 6. Updating
 
+XRD Viewer tells you at startup when a new version is available (see also **Help ▸ Check for
+Updates…**).
+
+If you use the compiled application (`.exe` or `.app`), download the new one from the
+[releases page](https://github.com/yrousselin/xrd-viewer/releases/latest), quit XRD Viewer and
+replace the old application.
+
 If you installed with git:
 
 ```bash
